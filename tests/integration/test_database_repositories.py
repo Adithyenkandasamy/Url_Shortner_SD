@@ -1,0 +1,108 @@
+"""Integration tests for database repositories and sequence generator."""
+
+from datetime import datetime, timezone
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain.entities.click_event import ClickEvent
+from app.domain.entities.short_url import ShortURL
+from app.domain.exceptions import AliasAlreadyExistsError, LinkNotFoundError
+from app.infrastructure.database.postgres_analytics_repository import PostgresAnalyticsRepository
+from app.infrastructure.database.postgres_url_repository import PostgresURLRepository
+from app.infrastructure.id_generation.sequence_id_generator import SequenceIDGenerator
+
+
+class TestDatabaseRepositories:
+    """Test suite for repository layer."""
+
+    async def test_url_repository_crud(self, test_db_session: AsyncSession):
+        repo = PostgresURLRepository(test_db_session)
+        now = datetime.now(timezone.utc)
+
+        # 1. Save
+        url = ShortURL(
+            id=1,
+            short_code="db_test_code",
+            long_url="https://example.com/db-test",
+            created_at=now,
+            updated_at=now,
+            expires_at=None,
+            is_active=True,
+        )
+        saved = await repo.save(url)
+        assert saved.short_code == "db_test_code"
+
+        # 2. Duplicate short_code raises AliasAlreadyExistsError
+        duplicate = ShortURL(
+            id=2,
+            short_code="db_test_code",
+            long_url="https://example.com/db-dup",
+            created_at=now,
+            updated_at=now,
+            expires_at=None,
+            is_active=True,
+        )
+        with pytest.raises(AliasAlreadyExistsError):
+            await repo.save(duplicate)
+
+        # 3. Exists
+        assert await repo.exists_by_code("db_test_code") is True
+        assert await repo.exists_by_code("nonexistent") is False
+
+        # 4. Get
+        retrieved = await repo.get_by_code("db_test_code")
+        assert retrieved is not None
+        assert retrieved.long_url == "https://example.com/db-test"
+
+        # 5. Update
+        retrieved.long_url = "https://example.com/db-updated"
+        retrieved.is_active = False
+        updated = await repo.update(retrieved)
+        assert updated.long_url == "https://example.com/db-updated"
+        assert updated.is_active is False
+
+        # 6. Delete
+        assert await repo.delete("db_test_code") is True
+        assert await repo.delete("db_test_code") is False
+        assert await repo.get_by_code("db_test_code") is None
+
+    async def test_url_repository_update_not_found(self, test_db_session: AsyncSession):
+        repo = PostgresURLRepository(test_db_session)
+        now = datetime.now(timezone.utc)
+        non_existent = ShortURL(
+            id=999,
+            short_code="ghost",
+            long_url="https://ghost.org",
+            created_at=now,
+            updated_at=now,
+        )
+        with pytest.raises(LinkNotFoundError):
+            await repo.update(non_existent)
+
+    async def test_sequence_id_generator(self, test_db_session: AsyncSession):
+        id_gen = SequenceIDGenerator(test_db_session)
+        id1 = await id_gen.generate_id()
+        assert id1 >= 1
+
+    async def test_analytics_repository(self, test_db_session: AsyncSession):
+        repo = PostgresAnalyticsRepository(test_db_session)
+        now = datetime.now(timezone.utc)
+
+        event = ClickEvent(
+            short_code="stats_test_code",
+            clicked_at=now,
+            user_agent="TestAgent/1.0",
+            referer="https://referrer.example.com",
+            device_category="Desktop",
+            browser_category="Firefox",
+            os_category="Linux",
+        )
+        await repo.record_click(event)
+
+        stats = await repo.get_stats("stats_test_code")
+        assert stats["total_clicks"] == 1
+        assert stats["short_code"] == "stats_test_code"
+        assert len(stats["referrers"]) == 1
+        assert stats["referrers"][0]["referrer"] == "https://referrer.example.com"
+        assert len(stats["devices"]) == 1
+        assert stats["devices"][0]["device"] == "Desktop"
