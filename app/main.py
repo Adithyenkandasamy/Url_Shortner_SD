@@ -3,6 +3,7 @@
 import time
 import uuid
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from app.core.config import settings
 from app.core.lifespan import lifespan
@@ -58,6 +59,14 @@ def create_app() -> FastAPI:
     )
 
     # Middleware
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["Location", "X-Correlation-ID"],
+    )
     app.add_middleware(CorrelationIdAndLoggingMiddleware)
 
     # Exception Handlers
