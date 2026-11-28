@@ -63,6 +63,17 @@ def create_app() -> FastAPI:
     # Exception Handlers
     register_exception_handlers(app)
 
+    @app.get("/", include_in_schema=False)
+    async def root():
+        return {
+            "name": settings.PROJECT_NAME,
+            "version": settings.VERSION,
+            "docs_url": "/docs",
+            "redoc_url": "/redoc",
+            "health_url": "/healthz",
+            "api_urls": "/api/v1/urls",
+        }
+
     # Routers
     app.include_router(health_router)
     app.include_router(urls_router, prefix="/api/v1")

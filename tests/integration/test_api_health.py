@@ -11,6 +11,13 @@ from app.infrastructure.database.postgres_analytics_repository import PostgresAn
 class TestHealthAndAnalytics:
     """Test suite for health probes and stats endpoints."""
 
+    async def test_root_endpoint(self, client: AsyncClient):
+        response = await client.get("/")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["docs_url"] == "/docs"
+        assert "version" in data
+
     async def test_healthz_liveness(self, client: AsyncClient):
         response = await client.get("/healthz")
         assert response.status_code == 200
