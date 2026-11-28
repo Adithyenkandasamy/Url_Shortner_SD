@@ -21,9 +21,18 @@ class SequenceIDGenerator(IDGenerator):
         dialect_name = bind.dialect.name if bind else ""
 
         if dialect_name == "postgresql":
-            query = text(f"SELECT nextval('{self._sequence_name}')")
-            result = await self._session.execute(query)
-            return int(result.scalar_one())
+            try:
+                query = text(f"SELECT nextval('{self._sequence_name}')")
+                result = await self._session.execute(query)
+                return int(result.scalar_one())
+            except Exception:
+                # Dynamically create sequence if not yet existing
+                await self._session.execute(
+                    text(f"CREATE SEQUENCE IF NOT EXISTS {self._sequence_name} START WITH 1")
+                )
+                query = text(f"SELECT nextval('{self._sequence_name}')")
+                result = await self._session.execute(query)
+                return int(result.scalar_one())
         else:
             # Fallback for SQLite / test environments without native sequence objects
             query = text("SELECT COALESCE(MAX(id), 0) + 1 FROM urls")

@@ -1,0 +1,29 @@
+# Ignore virtual environments
+.venv/
+venv/
+env/
+
+# Ignore tests & cache
+tests/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Ignore python caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Ignore local environment & state
+.env
+postgres_data/
+redis_data/
+
+# Ignore git
+.git/
+.gitignore
+
+# Ignore IDE files
+.vscode/
+.idea/

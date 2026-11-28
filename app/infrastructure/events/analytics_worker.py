@@ -120,6 +120,9 @@ class AnalyticsWorker:
 
             return processed
         except (RedisError, ConnectionError, OSError) as exc:
+            # Idle stream timeout is expected when no new events arrive in the polling window
+            if "timeout" in str(exc).lower():
+                return 0
             logger.warning("Redis stream read error in worker: %s", exc)
             return 0
 
@@ -131,7 +134,7 @@ class AnalyticsWorker:
 
         while self._is_running:
             try:
-                await self.run_batch(count=20, block_ms=2000)
+                await self.run_batch(count=20, block_ms=1000)
             except asyncio.CancelledError:
                 logger.info("AnalyticsWorker received cancellation.")
                 break
