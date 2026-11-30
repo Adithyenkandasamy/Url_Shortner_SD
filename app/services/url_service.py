@@ -13,7 +13,7 @@ from app.domain.exceptions import (
 from app.domain.interfaces.cache_repository import CacheRepository
 from app.domain.interfaces.id_generator import IDGenerator
 from app.domain.interfaces.url_repository import URLRepository
-from app.domain.value_objects import AliasValidator, URLValidator, encode_base62
+from app.domain.value_objects import AliasValidator, URLValidator, generate_random_base62
 
 
 def serialize_cached_url(url: ShortURL) -> str:
@@ -82,7 +82,7 @@ class URLService:
                 raise AliasAlreadyExistsError(f"The alias '{alias}' is already in use")
             short_code = alias
         else:
-            short_code = encode_base62(entity_id)
+            short_code = await self._generate_unique_short_code()
 
         # 4. Construct domain entity
         url_entity = ShortURL(
@@ -190,3 +190,11 @@ class URLService:
         if remaining_seconds <= 0:
             return 1
         return min(remaining_seconds, settings.CACHE_DEFAULT_TTL)
+
+    async def _generate_unique_short_code(self, length: int = 7, max_attempts: int = 5) -> str:
+        """Generate a random Base62 short code that does not collide with existing codes."""
+        for _ in range(max_attempts):
+            candidate = generate_random_base62(length)
+            if not await self._url_repo.exists_by_code(candidate):
+                return candidate
+        raise AliasAlreadyExistsError("Failed to generate a unique short code; please retry")

@@ -1,8 +1,11 @@
 """Base62 encoding and decoding implementation.
 
 Alphabet: 0-9, a-z, A-Z (length: 62).
-Provides pure, deterministic conversion between non-negative integers and Base62 strings.
+Provides pure, deterministic conversion between non-negative integers and Base62 strings,
+plus random Base62 short code generation.
 """
+
+import secrets
 
 ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 BASE = len(ALPHABET)  # 62
@@ -63,3 +66,17 @@ def decode_base62(code: str) -> int:
         result = result * BASE + CHAR_TO_INDEX[char]
 
     return result
+
+
+def generate_random_base62(length: int = 7) -> str:
+    """Generate a cryptographically random Base62 alphanumeric string.
+
+    Args:
+        length: Number of characters to generate (must be >= 1).
+
+    Returns:
+        Random Base62 string using 0-9, a-z, A-Z.
+    """
+    if length < 1:
+        raise ValueError("Short code length must be at least 1")
+    return "".join(secrets.choice(ALPHABET) for _ in range(length))

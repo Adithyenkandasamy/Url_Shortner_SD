@@ -69,3 +69,17 @@ class TestBase62:
         for idx, char in enumerate(ALPHABET):
             assert encode_base62(idx) == char
             assert decode_base62(char) == idx
+
+    def test_generate_random_base62(self):
+        from app.domain.value_objects.base62 import generate_random_base62
+
+        code = generate_random_base62()
+        assert len(code) == 7
+        assert all(c in ALPHABET for c in code)
+
+        code_10 = generate_random_base62(length=10)
+        assert len(code_10) == 10
+        assert all(c in ALPHABET for c in code_10)
+
+        with pytest.raises(ValueError, match="at least 1"):
+            generate_random_base62(length=0)

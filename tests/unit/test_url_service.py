@@ -66,10 +66,13 @@ class TestURLService:
     """Test suite for URLService business logic."""
 
     async def test_create_url_automatic_allocation(self, url_service):
+        from app.domain.value_objects.base62 import ALPHABET
+
         service, repo, cache = url_service
         url = await service.create_url("https://example.com/test")
 
-        assert url.short_code == "1D"  # 101 encoded in Base62
+        assert len(url.short_code) == 7
+        assert all(c in ALPHABET for c in url.short_code)
         assert url.long_url == "https://example.com/test"
         assert url.is_active is True
         assert url.expires_at is None
@@ -190,3 +193,19 @@ class TestURLService:
             await service.update_url("missing_code", long_url="https://example.com")
         with pytest.raises(LinkNotFoundError):
             await service.delete_url("missing_code")
+
+    async def test_random_short_code_collision_retry_and_exhaustion(self, url_service):
+        from unittest.mock import patch
+
+        service, repo, _ = url_service
+        existing = await service.create_url("https://example.com/first", custom_alias="taken11")
+
+        # Retries past collision and succeeds
+        with patch("app.services.url_service.generate_random_base62", side_effect=[existing.short_code, "fresh11"]):
+            created = await service.create_url("https://example.com/second")
+            assert created.short_code == "fresh11"
+
+        # Exhausting all attempts raises AliasAlreadyExistsError
+        with patch("app.services.url_service.generate_random_base62", return_value=existing.short_code):
+            with pytest.raises(AliasAlreadyExistsError, match="Failed to generate"):
+                await service.create_url("https://example.com/third")
