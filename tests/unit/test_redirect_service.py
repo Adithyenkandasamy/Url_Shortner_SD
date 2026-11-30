@@ -118,3 +118,31 @@ class TestRedirectService:
 
         with pytest.raises(LinkDisabledError):
             await service.resolve("disabled1")
+
+    async def test_corrupted_cache_and_publisher_error_and_ttl(self, redirect_setup):
+        service, repo, cache, publisher = redirect_setup
+        now = datetime.now(timezone.utc)
+        naive_future = (now + timedelta(minutes=30)).replace(tzinfo=None)
+        url = ShortURL(
+            id=5,
+            short_code="corrupt1",
+            long_url="https://example.com/corrupt",
+            created_at=now,
+            updated_at=now,
+            expires_at=naive_future,
+            is_active=True,
+        )
+        await repo.save(url)
+        await cache.set("url:corrupt1", "{broken-json")
+
+        # Publisher failure should not fail the redirect
+        async def failing_publish(event):
+            raise RuntimeError("Redis stream down")
+
+        publisher.publish_click = failing_publish
+        dest = await service.resolve("corrupt1")
+        assert dest == "https://example.com/corrupt"
+
+        # _calculate_ttl with past expiration returns 1
+        past = now - timedelta(seconds=5)
+        assert service._calculate_ttl(past) == 1

@@ -84,6 +84,18 @@ class TestDatabaseRepositories:
         id1 = await id_gen.generate_id()
         assert id1 >= 1
 
+    async def test_sequence_id_generator_creates_missing_sequence(self, test_db_session: AsyncSession):
+        from sqlalchemy import text
+
+        bind = test_db_session.bind
+        if bind and bind.dialect.name == "postgresql":
+            seq_name = "test_dynamic_seq"
+            await test_db_session.execute(text(f"DROP SEQUENCE IF EXISTS {seq_name}"))
+            id_gen = SequenceIDGenerator(test_db_session, sequence_name=seq_name)
+            val = await id_gen.generate_id()
+            assert val >= 1
+            await test_db_session.execute(text(f"DROP SEQUENCE IF EXISTS {seq_name}"))
+
     async def test_analytics_repository(self, test_db_session: AsyncSession):
         repo = PostgresAnalyticsRepository(test_db_session)
         now = datetime.now(timezone.utc)

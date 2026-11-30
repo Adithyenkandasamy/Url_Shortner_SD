@@ -1,5 +1,6 @@
 """Unit tests for URLValidator."""
 
+from unittest.mock import patch
 import pytest
 from app.domain.exceptions import InvalidURLError
 from app.domain.value_objects.url_validator import URLValidator
@@ -65,3 +66,11 @@ class TestURLValidator:
     def test_invalid_port_raises_error(self):
         with pytest.raises(InvalidURLError, match="Invalid URL port"):
             URLValidator.validate("https://example.com:999999/path")
+
+    def test_port_zero_and_urlparse_error(self):
+        with pytest.raises(InvalidURLError, match="Invalid URL port"):
+            URLValidator.validate("https://example.com:0/path")
+
+        with patch("app.domain.value_objects.url_validator.urlparse", side_effect=ValueError("bad")):
+            with pytest.raises(InvalidURLError, match="Malformed URL"):
+                URLValidator.validate("https://example.com")

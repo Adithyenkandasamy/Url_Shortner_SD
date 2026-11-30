@@ -156,3 +156,37 @@ class TestURLService:
 
         with pytest.raises(LinkNotFoundError):
             await service.get_url(created.short_code)
+
+    async def test_naive_expiration_and_cache_fallback_and_not_found_branches(self, url_service):
+        service, repo, cache = url_service
+
+        # Naive future expiration in create_url
+        naive_future = (datetime.now(timezone.utc) + timedelta(days=2)).replace(tzinfo=None)
+        created = await service.create_url("https://example.com/naive", expires_at=naive_future)
+        assert created.expires_at is not None
+        assert created.expires_at.tzinfo == timezone.utc
+
+        # Corrupted cache triggers DB fallback in get_url
+        await cache.set(f"url:{created.short_code}", "not-valid-json")
+        fetched = await service.get_url(created.short_code)
+        assert fetched.long_url == "https://example.com/naive"
+
+        # update_url with active=True & naive expires_at updates cache
+        updated = await service.update_url(
+            created.short_code,
+            expires_at=naive_future,
+            is_active=True,
+        )
+        assert updated.is_active is True
+        assert await cache.get(f"url:{created.short_code}") is not None
+
+        # _calculate_ttl edge cases: naive future and past expiration
+        assert service._calculate_ttl(naive_future) >= 1
+        past = datetime.now(timezone.utc) - timedelta(seconds=10)
+        assert service._calculate_ttl(past) == 1
+
+        # update_url and delete_url for nonexistent code raise LinkNotFoundError
+        with pytest.raises(LinkNotFoundError):
+            await service.update_url("missing_code", long_url="https://example.com")
+        with pytest.raises(LinkNotFoundError):
+            await service.delete_url("missing_code")

@@ -22,9 +22,11 @@ class SequenceIDGenerator(IDGenerator):
 
         if dialect_name == "postgresql":
             try:
-                query = text(f"SELECT nextval('{self._sequence_name}')")
-                result = await self._session.execute(query)
-                return int(result.scalar_one())
+                # Use a savepoint so a missing sequence doesn't abort the outer transaction
+                async with self._session.begin_nested():
+                    query = text(f"SELECT nextval('{self._sequence_name}')")
+                    result = await self._session.execute(query)
+                    return int(result.scalar_one())
             except Exception:
                 # Dynamically create sequence if not yet existing
                 await self._session.execute(

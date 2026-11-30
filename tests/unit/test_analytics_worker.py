@@ -1,9 +1,11 @@
 """Unit tests for analytics device parsing and worker logic."""
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from datetime import datetime, timezone
+import asyncio
 import json
 import pytest
+from redis.exceptions import RedisError
 from app.infrastructure.events.analytics_worker import AnalyticsWorker, parse_device_info
 
 
@@ -63,4 +65,95 @@ class TestAnalyticsWorker:
             mock_redis.xack.assert_awaited_once()
 
         worker.stop()
+        assert worker._is_running is False
+
+    def test_parse_device_info_tablet_other_and_exception(self):
+        tablet_ua = "Mozilla/5.0 (iPad; CPU OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
+        device, _, _ = parse_device_info(tablet_ua)
+        assert device == "Tablet"
+
+        # Non-PC, non-mobile, non-tablet, non-bot UA falls into "Other"
+        device_other, _, _ = parse_device_info("curl/8.0.1")
+        assert device_other == "Other"
+
+        with patch("app.infrastructure.events.analytics_worker.parse_user_agent", side_effect=RuntimeError("boom")):
+            assert parse_device_info("anything") == ("Unknown", "Unknown", "Unknown")
+
+    async def test_worker_init_consumer_group_errors(self):
+        mock_redis = AsyncMock()
+        worker = AnalyticsWorker(redis_client=mock_redis)
+
+        mock_redis.xgroup_create.side_effect = RedisError("BUSYGROUP Consumer Group name already exists")
+        await worker.init_consumer_group()  # Should not raise
+
+        mock_redis.xgroup_create.side_effect = RedisError("Connection refused")
+        await worker.init_consumer_group()  # Logs warning, should not raise
+
+    async def test_process_event_payload_persists_and_commits(self):
+        mock_redis = AsyncMock()
+        worker = AnalyticsWorker(redis_client=mock_redis)
+
+        mock_session = AsyncMock()
+        mock_session_cm = AsyncMock()
+        mock_session_cm.__aenter__.return_value = mock_session
+        mock_session_cm.__aexit__.return_value = False
+        mock_factory = MagicMock(return_value=mock_session_cm)
+
+        payload = json.dumps({
+            "event_id": "22222222-2222-2222-2222-222222222222",
+            "short_code": "abc123",
+            "clicked_at": datetime.now(timezone.utc).isoformat(),
+            "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0",
+            "referer": "https://example.com",
+        })
+
+        with patch("app.infrastructure.events.analytics_worker.get_session_factory", return_value=mock_factory), \
+             patch("app.infrastructure.events.analytics_worker.PostgresAnalyticsRepository") as mock_repo_cls:
+            mock_repo = mock_repo_cls.return_value
+            mock_repo.record_click = AsyncMock()
+
+            await worker.process_event_payload(payload)
+
+            mock_repo.record_click.assert_awaited_once()
+            mock_session.commit.assert_awaited_once()
+
+    async def test_run_batch_edge_cases(self):
+        mock_redis = AsyncMock()
+        worker = AnalyticsWorker(redis_client=mock_redis)
+
+        # Empty stream
+        mock_redis.xreadgroup.return_value = []
+        assert await worker.run_batch() == 0
+
+        # Processing exception does not ack
+        mock_redis.xreadgroup.return_value = [("stream", [("id-1", {"data": "{}"})])]
+        with patch.object(worker, "process_event_payload", side_effect=ValueError("bad")):
+            assert await worker.run_batch() == 0
+            mock_redis.xack.assert_not_awaited()
+
+        # Timeout RedisError vs generic RedisError
+        mock_redis.xreadgroup.side_effect = RedisError("Timeout reading from socket")
+        assert await worker.run_batch() == 0
+
+        mock_redis.xreadgroup.side_effect = RedisError("Connection reset")
+        assert await worker.run_batch() == 0
+
+    async def test_worker_start_handles_errors_and_cancellation(self):
+        mock_redis = AsyncMock()
+        worker = AnalyticsWorker(redis_client=mock_redis)
+        worker.init_consumer_group = AsyncMock()
+
+        call_count = 0
+
+        async def fake_run_batch(**kwargs):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                raise RuntimeError("transient")
+            raise asyncio.CancelledError()
+
+        worker.run_batch = fake_run_batch
+        with patch("app.infrastructure.events.analytics_worker.asyncio.sleep", new_callable=AsyncMock):
+            await worker.start()
+
         assert worker._is_running is False

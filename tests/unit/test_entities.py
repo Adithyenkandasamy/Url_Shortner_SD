@@ -77,3 +77,29 @@ class TestEntities:
         assert len(event.event_id) > 10
         assert event.short_code == "abc123"
         assert event.clicked_at.tzinfo is not None
+
+    def test_naive_datetime_handling_and_model_to_domain(self):
+        from app.infrastructure.database.models import ClickEventModel
+
+        # Naive clicked_at on ClickEvent gets UTC tzinfo
+        naive_dt = datetime(2026, 1, 1, 12, 0, 0)
+        event = ClickEvent(short_code="naive1", clicked_at=naive_dt)
+        assert event.clicked_at.tzinfo == timezone.utc
+
+        # Aware expires_at compared with naive current_time
+        aware_past = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        url = ShortURL(
+            id=10,
+            short_code="tztest",
+            long_url="https://example.com",
+            created_at=aware_past,
+            updated_at=aware_past,
+            expires_at=aware_past,
+            is_active=True,
+        )
+        assert url.is_expired(current_time=naive_dt) is True
+
+        # ClickEventModel.to_domain() roundtrip
+        model = ClickEventModel.from_domain(event)
+        roundtrip = model.to_domain()
+        assert roundtrip.short_code == "naive1"

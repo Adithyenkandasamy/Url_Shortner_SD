@@ -88,3 +88,24 @@ class TestHealthAndAnalytics:
         assert response.status_code == 404
         data = response.json()
         assert data["error"]["code"] == "LINK_NOT_FOUND"
+
+    async def test_readyz_healthy_dependencies(self, client: AsyncClient):
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        mock_session = AsyncMock()
+        mock_session_cm = AsyncMock()
+        mock_session_cm.__aenter__.return_value = mock_session
+        mock_session_cm.__aexit__.return_value = False
+        mock_factory = MagicMock(return_value=mock_session_cm)
+
+        mock_redis = AsyncMock()
+        mock_redis.ping.return_value = True
+
+        with patch("app.api.v1.routes.health.get_session_factory", return_value=mock_factory), \
+             patch("app.api.v1.routes.health.get_redis_client", return_value=mock_redis):
+            response = await client.get("/readyz")
+            assert response.status_code == 200
+            data = response.json()
+            assert data["status"] == "ready"
+            assert data["dependencies"]["database"] == "healthy"
+            assert data["dependencies"]["redis"] == "healthy"
