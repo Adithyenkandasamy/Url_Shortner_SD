@@ -35,69 +35,35 @@ class PostgresAnalyticsRepository(AnalyticsRepository):
         ).where(ClickEventModel.short_code == short_code)
         first_click, last_click = (await self._session.execute(time_bounds_stmt)).one()
 
-        # Top referrers
-        top_referrers_stmt = (
-            select(
-                func.coalesce(ClickEventModel.referer, "Direct / None").label("referrer"),
-                func.count(ClickEventModel.id).label("count")
-            )
-            .where(ClickEventModel.short_code == short_code)
-            .group_by(func.coalesce(ClickEventModel.referer, "Direct / None"))
-            .order_by(desc("count"))
-            .limit(10)
+        # Breakdowns by dimension
+        top_referrers = await self._get_top_breakdown(
+            short_code=short_code,
+            column=ClickEventModel.referer,
+            fallback="Direct / None",
+            key="referrer",
+            limit=10,
         )
-        top_referrers = [
-            {"referrer": row.referrer, "count": row.count}
-            for row in (await self._session.execute(top_referrers_stmt)).all()
-        ]
-
-        # Top devices
-        top_devices_stmt = (
-            select(
-                func.coalesce(ClickEventModel.device_category, "Unknown").label("device"),
-                func.count(ClickEventModel.id).label("count")
-            )
-            .where(ClickEventModel.short_code == short_code)
-            .group_by(func.coalesce(ClickEventModel.device_category, "Unknown"))
-            .order_by(desc("count"))
-            .limit(5)
+        top_devices = await self._get_top_breakdown(
+            short_code=short_code,
+            column=ClickEventModel.device_category,
+            fallback="Unknown",
+            key="device",
+            limit=5,
         )
-        top_devices = [
-            {"device": row.device, "count": row.count}
-            for row in (await self._session.execute(top_devices_stmt)).all()
-        ]
-
-        # Top browsers
-        top_browsers_stmt = (
-            select(
-                func.coalesce(ClickEventModel.browser_category, "Unknown").label("browser"),
-                func.count(ClickEventModel.id).label("count")
-            )
-            .where(ClickEventModel.short_code == short_code)
-            .group_by(func.coalesce(ClickEventModel.browser_category, "Unknown"))
-            .order_by(desc("count"))
-            .limit(5)
+        top_browsers = await self._get_top_breakdown(
+            short_code=short_code,
+            column=ClickEventModel.browser_category,
+            fallback="Unknown",
+            key="browser",
+            limit=5,
         )
-        top_browsers = [
-            {"browser": row.browser, "count": row.count}
-            for row in (await self._session.execute(top_browsers_stmt)).all()
-        ]
-
-        # Top operating systems
-        top_os_stmt = (
-            select(
-                func.coalesce(ClickEventModel.os_category, "Unknown").label("os"),
-                func.count(ClickEventModel.id).label("count")
-            )
-            .where(ClickEventModel.short_code == short_code)
-            .group_by(func.coalesce(ClickEventModel.os_category, "Unknown"))
-            .order_by(desc("count"))
-            .limit(5)
+        top_os = await self._get_top_breakdown(
+            short_code=short_code,
+            column=ClickEventModel.os_category,
+            fallback="Unknown",
+            key="os",
+            limit=5,
         )
-        top_os = [
-            {"os": row.os, "count": row.count}
-            for row in (await self._session.execute(top_os_stmt)).all()
-        ]
 
         return {
             "short_code": short_code,
@@ -109,3 +75,31 @@ class PostgresAnalyticsRepository(AnalyticsRepository):
             "browsers": top_browsers,
             "operating_systems": top_os,
         }
+
+    async def _get_top_breakdown(
+        self,
+        short_code: str,
+        column: Any,
+        fallback: str,
+        key: str,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Aggregate click counts grouped by a nullable dimension column.
+
+        Reuses the same COALESCE expression in SELECT and GROUP BY so PostgreSQL
+        (asyncpg) binds the fallback literal once rather than as two distinct
+        positional parameters.
+        """
+        dimension_expr = func.coalesce(column, fallback)
+        stmt = (
+            select(
+                dimension_expr.label(key),
+                func.count(ClickEventModel.id).label("count"),
+            )
+            .where(ClickEventModel.short_code == short_code)
+            .group_by(dimension_expr)
+            .order_by(desc("count"))
+            .limit(limit)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [{key: getattr(row, key), "count": row.count} for row in rows]

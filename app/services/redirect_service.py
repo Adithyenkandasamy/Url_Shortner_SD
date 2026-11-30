@@ -83,6 +83,7 @@ class RedirectService:
                 await self._cache_repo.set(
                     cache_key, serialize_cached_url(url_entity), ttl=remaining_ttl
                 )
+                
 
         # 4. Validate Status and Expiry
         now = datetime.now(timezone.utc)

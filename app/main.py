@@ -20,6 +20,7 @@ class CorrelationIdAndLoggingMiddleware(BaseHTTPMiddleware):
         token = correlation_id_ctx.set(corr_id)
 
         start_time = time.perf_counter()
+        # PerfCounter() - is used because it provides a more accurate measurement of elapsed time than time.time(). It is more accurate than time.time() because it uses the highest available resolution timer. In Other Words , it provides a more precise measurement of the time taken by the request to complete.
         try:
             response = await call_next(request)
             duration_ms = (time.perf_counter() - start_time) * 1000.0
@@ -45,6 +46,7 @@ class CorrelationIdAndLoggingMiddleware(BaseHTTPMiddleware):
             return response
         finally:
             correlation_id_ctx.reset(token)
+            # We need to Do this Above to ensure the correlation ID is properly reset after each request.
 
 
 def create_app() -> FastAPI:

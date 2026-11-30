@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from contextvars import ContextVar
 
 correlation_id_ctx: ContextVar[str] = ContextVar("correlation_id", default="")
-
+# Context variable to store the correlation ID for each request. It can Store the correlation ID for each request in a thread-safe manner. Without this , the correlation ID would not be properly tracked across different parts of the application.
 
 class StructuredJSONFormatter(logging.Formatter):
     """Formats log records as structured JSON."""

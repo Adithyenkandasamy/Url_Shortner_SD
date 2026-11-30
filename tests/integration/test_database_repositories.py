@@ -106,3 +106,42 @@ class TestDatabaseRepositories:
         assert stats["referrers"][0]["referrer"] == "https://referrer.example.com"
         assert len(stats["devices"]) == 1
         assert stats["devices"][0]["device"] == "Desktop"
+
+    async def test_analytics_repository_coalesce_null_dimensions(self, test_db_session: AsyncSession):
+        from sqlalchemy import desc, func, select
+        from sqlalchemy.dialects.postgresql import asyncpg
+        from app.infrastructure.database.models import ClickEventModel
+
+        repo = PostgresAnalyticsRepository(test_db_session)
+        now = datetime.now(timezone.utc)
+
+        await repo.record_click(
+            ClickEvent(
+                short_code="null_dims_code",
+                clicked_at=now,
+                user_agent=None,
+                referer=None,
+                device_category=None,
+                browser_category=None,
+                os_category=None,
+            )
+        )
+
+        stats = await repo.get_stats("null_dims_code")
+        assert stats["total_clicks"] == 1
+        assert stats["referrers"] == [{"referrer": "Direct / None", "count": 1}]
+        assert stats["devices"] == [{"device": "Unknown", "count": 1}]
+        assert stats["browsers"] == [{"browser": "Unknown", "count": 1}]
+        assert stats["operating_systems"] == [{"os": "Unknown", "count": 1}]
+
+        # Verify asyncpg dialect reuses the same positional parameter in SELECT and GROUP BY
+        dim_expr = func.coalesce(ClickEventModel.referer, "Direct / None")
+        stmt = (
+            select(dim_expr.label("referrer"), func.count(ClickEventModel.id).label("count"))
+            .where(ClickEventModel.short_code == "null_dims_code")
+            .group_by(dim_expr)
+            .order_by(desc("count"))
+            .limit(10)
+        )
+        compiled_sql = str(stmt.compile(dialect=asyncpg.dialect()))
+        assert compiled_sql.count("coalesce(analytics.referer, $1::VARCHAR)") == 2
