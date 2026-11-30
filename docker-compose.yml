@@ -1,70 +1,11 @@
-services:
-  app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: url_shortener_app
-    ports:
-      - "8000:8000"
-    environment:
-      - PROJECT_NAME=URL Shortener
-      - APP_ENV=production
-      - DEBUG=false
-      - BASE_URL=http://localhost:8000
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@postgres:5432/url_shortener
-      - REDIS_URL=redis://redis:6379/0
-      - CACHE_DEFAULT_TTL=86400
-      - CACHE_NEGATIVE_TTL=60
-      - RATE_LIMIT_ENABLED=true
-      - RATE_LIMIT_REQUESTS=100
-      - RATE_LIMIT_WINDOW_SECONDS=60
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
-      interval: 15s
-      timeout: 3s
-      retries: 3
-      start_period: 5s
-
-  postgres:
-    image: postgres:16-alpine
-    container_name: url_shortener_postgres
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: url_shortener
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d url_shortener"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
-  redis:
-    image: redis:7-alpine
-    container_name: url_shortener_redis
-    command: redis-server --appendonly yes
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-
-volumes:
-  postgres_data:
-  redis_data:
+# Modular Docker Compose orchestration
+# Individual service definitions live under ./docker/:
+#   - docker/app.yml           (FastAPI application)
+#   - docker/postgres.yml      (Production PostgreSQL on port 5432)
+#   - docker/postgres-test.yml (Isolated Test PostgreSQL on port 5433, profile: test)
+#   - docker/redis.yml         (Redis cache & stream on port 6379)
+include:
+  - docker/postgres.yml
+  - docker/postgres-test.yml
+  - docker/redis.yml
+  - docker/app.yml

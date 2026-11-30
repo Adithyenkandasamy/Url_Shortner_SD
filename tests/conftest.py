@@ -1,5 +1,6 @@
 """Pytest fixtures for unit and integration tests."""
 
+import os
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 from typing import Any
@@ -73,13 +74,17 @@ from sqlalchemy.pool import StaticPool
 
 @pytest.fixture
 async def test_db_engine():
-    """In-memory SQLite async engine for test suite with StaticPool."""
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-        echo=False,
-    )
+    """Async test engine: uses TEST_DATABASE_URL if set, else in-memory SQLite."""
+    test_db_url = os.getenv("TEST_DATABASE_URL")
+    if test_db_url:
+        engine = create_async_engine(test_db_url, echo=False)
+    else:
+        engine = create_async_engine(
+            "sqlite+aiosqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+            echo=False,
+        )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
