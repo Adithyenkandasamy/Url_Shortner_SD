@@ -13,4 +13,4 @@
 - _get_top_breakdown - it ranks all the click events for the single shortcode like the highest in the referrers, devices, browsers, os
 - why are we using redis streams here? - The user gets redirected immediately, while Redis Streams holds the click info (OS, device, browser, referer, timestamp) in a queue so the background worker can parse and save it to PostgreSQL without making the user wait.
 - Negative Caching - it saves the wrong short code so if some one try twitht he same code each time it will not look in the db and it will just return fromt eh redis as it is not existed 
-- 
+- Ngnix: [path](Ngnix.md)
