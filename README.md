@@ -12,7 +12,7 @@ A horizontally scalable, asynchronous URL shortener built with **FastAPI**, **Po
 
 ---
 
-## Screenshots
+## 📸 Screenshots
 
 | Web UI — Shorten Link (Light) | Web UI — Live Analytics (Dark) |
 | :---: | :---: |
@@ -24,7 +24,7 @@ A horizontally scalable, asynchronous URL shortener built with **FastAPI**, **Po
 
 ---
 
-## Architecture Overview
+## 🏗️ Architecture Overview
 
 ```text
 Client ──► Load Balancer (Nginx :8080 / K8s LoadBalancer :80)
@@ -80,7 +80,7 @@ Url_Shortner_SD/
 
 ---
 
-## Key Features
+## ✨ Key Features
 
 - **Horizontally Scalable & Stateless:** Zero in-memory session state—scale replicas behind Nginx (`least_conn`, `keepalive`) or Kubernetes `HorizontalPodAutoscaler`.
 - **Random Base62 Short Codes & Custom Aliases:** Generates collision-checked 7-character Base62 codes (`0-9a-zA-Z`, $62^7 \approx 3.52\text{T}$ combinations) or validates custom aliases (`^[a-zA-Z0-9_-]{3,32}$`), blocking reserved routes.
@@ -92,7 +92,7 @@ Url_Shortner_SD/
 
 ---
 
-## Quickstart (Docker Compose)
+## 🐳 Quickstart (Docker Compose)
 
 Run all `docker-compose` commands from the project root (`Url_Shortner_SD`).
 
@@ -126,7 +126,7 @@ docker logs -f url_shortener_redis
 
 ---
 
-## Local Multi-Instance Scaling (Nginx + 3 Replicas)
+## ⚖️ Local Multi-Instance Scaling (Nginx + 3 Replicas)
 
 1. **Start Postgres and Redis:**
    ```bash
@@ -143,7 +143,7 @@ docker logs -f url_shortener_redis
 
 ---
 
-## Kubernetes Deployment & HPA Autoscaling (AKS)
+## ☸️ Kubernetes Deployment & HPA Autoscaling (AKS)
 
 Manifests in `k8s/` deploy PostgreSQL, Redis, the FastAPI API (`replicas: 2`), a `LoadBalancer` service, and a `HorizontalPodAutoscaler` (`minReplicas: 2`, `maxReplicas: 6`, target CPU `70%`).
 
@@ -178,7 +178,7 @@ Manifests in `k8s/` deploy PostgreSQL, Redis, the FastAPI API (`replicas: 2`), a
 
 ---
 
-## API Reference
+## 📡 API Reference
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
@@ -209,7 +209,7 @@ curl http://localhost:8000/api/v1/urls/launch2026/stats
 
 ---
 
-## Testing & Code Coverage
+## 🧪 Testing & Code Coverage
 
 ```bash
 # Run against isolated PostgreSQL 16 test container (recommended)
@@ -226,7 +226,7 @@ TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5433/url_shor
 
 ---
 
-## Performance Benchmarks
+## 📊 Performance Benchmarks
 
 Measured locally on a 4-core laptop (Nginx `:8080` → 3 Uvicorn replicas, `RATE_LIMIT_ENABLED=false` for 1,000 single-IP writes):
 
@@ -250,10 +250,14 @@ uv run python scripts/load_test.py --base-url http://localhost:8080 --reads 1000
 
 ---
 
-## Production Scaling Roadmap (10k+ req/s)
+## 🚀 Production Scaling Roadmap (10k+ req/s)
 
 Because the application tier is stateless, scaling from single-machine benchmarks to multi-node production requires infrastructure upgrades rather than rewriting business logic:
 - **Multi-Node Compute:** Deploy 10–20+ app replicas across dedicated VMs/Kubernetes nodes behind an L4/L7 Load Balancer.
 - **Redis Cluster:** Shard cache keys across nodes with `allkeys-lru` eviction and `MAXLEN ~` stream trimming.
 - **PostgreSQL Scaling:** Add **PgBouncer** connection pooling, read replicas for analytics queries, monthly partitioning on `analytics`, and sharding/Snowflake IDs at extreme write volume.
 - **Dedicated Workers & Monitoring:** Run `AnalyticsWorker` in separate scaled containers and export Prometheus/Grafana metrics (`p95`/`p99`, 5xx rate, stream lag).
+
+---
+
+> *"There are only two hard things in Computer Science: cache invalidation, naming things, and returning `302` instead of `301` so your analytics don't vanish."* 😄
