@@ -2,8 +2,10 @@
 
 import time
 import uuid
+from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from app.core.config import settings
 from app.core.lifespan import lifespan
@@ -79,11 +81,16 @@ def create_app() -> FastAPI:
         return {
             "name": settings.PROJECT_NAME,
             "version": settings.VERSION,
+            "ui_url": "/ui",
             "docs_url": "/docs",
             "redoc_url": "/redoc",
             "health_url": "/healthz",
             "api_urls": "/api/v1/urls",
         }
+
+    @app.get("/ui", include_in_schema=False)
+    async def ui():
+        return FileResponse(Path(__file__).parent / "static" / "index.html")
 
     # Routers
     app.include_router(health_router)

@@ -47,3 +47,6 @@ coverage.xml
 # Docker / Local run data
 postgres_data/
 redis_data/
+
+# Playwright MCP logs & snapshots
+.playwright-mcp/

@@ -1,37 +1,49 @@
-# 🔗 Scalable URL Shortener — Async Distributed Backend
+# URL Shortener — Scalable Distributed Backend
 
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Async-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-7_(Cache_+_Streams)-DC382D?style=flat-square&logo=redis&logoColor=white)
-![Nginx](https://img.shields.io/badge/Nginx-Load_Balancer-009639?style=flat-square&logo=nginx&logoColor=white)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-HPA_Ready-326CE5?style=flat-square&logo=kubernetes&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-105_Passed-2EA44F?style=flat-square)
 ![Coverage](https://img.shields.io/badge/Coverage-98%25-2EA44F?style=flat-square)
 
-A **horizontally scalable, asynchronous URL shortener** engineered with **Clean Architecture** and **SOLID principles**. Designed for high-read workloads with **Nginx load balancing**, **stateless FastAPI replicas**, **Redis cache-aside & negative caching**, **Redis Streams** for non-blocking click analytics, and **PostgreSQL (`asyncpg`)** for durable storage.
+A horizontally scalable, asynchronous URL shortener built with **FastAPI**, **PostgreSQL 16 (`asyncpg`)**, **SQLAlchemy Async**, and **Redis 7**, following **Clean Architecture** and **SOLID** principles. Includes a monochrome **Web UI (`/ui`)**, **Nginx load balancing**, **Kubernetes + HPA autoscaling manifests**, and **async load-testing benchmarks**.
 
 ---
 
-## 🏗️ Architecture Overview
+## Screenshots
+
+| Web UI — Shorten Link (Light) | Web UI — Live Analytics (Dark) |
+| :---: | :---: |
+| ![Web UI Shorten Link](docs/screenshots/ui-shorten-light.png) | ![Web UI Analytics](docs/screenshots/ui-analytics-dark.png) |
+
+**Backend API Documentation (Swagger UI — `/docs`)**
+
+![Swagger API Docs](docs/screenshots/api-swagger.png)
+
+---
+
+## Architecture Overview
 
 ```text
-Client ──► 🌐 Nginx Load Balancer (:8080, least_conn, keepalive)
-             ├──► ⚡ FastAPI Replica (:8001) ──┐
-             ├──► ⚡ FastAPI Replica (:8002) ──┼──► 🔴 Redis (:6379)
-             └──► ⚡ FastAPI Replica (:8003) ──┘      ├── Cache-Aside & Negative Cache
-                        │                             ├── Sliding-Window Rate Limiter (ZSET)
-                        ▼                             └── Event Stream (url_shortener:click_events)
-                  🐘 PostgreSQL (:5432)                        │
-                  (urls, analytics) ◄── ⚙️ AnalyticsWorker ────┘
+Client ──► Load Balancer (Nginx :8080 / K8s LoadBalancer :80)
+             ├──► FastAPI Replica 1 ──┐
+             ├──► FastAPI Replica 2 ──┼──► Redis (:6379)
+             └──► FastAPI Replica N ──┘      ├── Cache-Aside & Negative Cache
+                        │                    ├── Sliding-Window Rate Limiter (ZSET)
+                        ▼                    └── Stream (url_shortener:click_events)
+                  PostgreSQL (:5432)                   │
+                  (urls, analytics) ◄── AnalyticsWorker┘
 ```
 
-### 📂 Project Structure
+### Project Structure
 
 ```text
 Url_Shortner_SD/
 ├── app/
 │   ├── main.py                      # FastAPI app factory, correlation-ID & latency middleware
+│   ├── static/index.html            # Minimal monochrome Web UI (/ui)
 │   ├── api/
 │   │   ├── dependencies.py          # DI providers & Redis sliding-window rate limiter
 │   │   ├── exception_handlers.py    # Centralized domain-to-HTTP error translation
@@ -47,11 +59,17 @@ Url_Shortner_SD/
 │   ├── infrastructure/              # PostgreSQL repos, Redis cache & stream worker, SequenceIDGen
 │   └── core/                        # Settings, structured JSON logging, lifespan management
 ├── alembic/                         # Versioned async database migrations
-├── docker/                          # Modular per-service Compose definitions
+├── docker/                          # Per-service Compose definitions
 │   ├── app.yml                      # FastAPI service (:8000)
 │   ├── postgres.yml                 # Production PostgreSQL (:5432)
 │   ├── postgres-test.yml            # Isolated Test PostgreSQL (:5433, profile: test)
 │   └── redis.yml                    # Redis (:6379, AOF enabled)
+├── k8s/                             # Kubernetes manifests (AKS / K8s ready)
+│   ├── deployment.yaml              # FastAPI Deployment with health probes & CPU requests
+│   ├── service.yaml                 # LoadBalancer Service
+│   ├── hpa.yaml                     # HorizontalPodAutoscaler (2 -> 6 pods at 70% CPU)
+│   ├── postgres.yaml                # PostgreSQL Deployment & Service
+│   └── redis.yaml                   # Redis Deployment & Service
 ├── scripts/
 │   └── load_test.py                 # Async read/write throughput & latency benchmark
 ├── tests/                           # Unit, integration, repository & concurrency tests
@@ -62,19 +80,19 @@ Url_Shortner_SD/
 
 ---
 
-## ✨ Key Engineering Features
+## Key Features
 
-- 🔀 **Horizontally Scalable & Stateless:** Zero in-memory session state—add as many FastAPI replicas as needed behind Nginx (`least_conn`, `keepalive 32`, passive health checks).
-- 🎲 **Random Base62 Short Codes & Custom Aliases:** Generates collision-checked 7-character Base62 codes (`0-9a-zA-Z`, $62^7 \approx 3.52\text{T}$ combinations) or validates custom aliases (`^[a-zA-Z0-9_-]{3,32}$`), blocking reserved routes.
-- ⚡ **Cache-Aside + Negative Caching:** Serves redirects from Redis RAM (`url:{code}`, up to 24h TTL), caches missing lookups (`url:miss:{code}`, 60s TTL) to block 404 floods, invalidates immediately on update/delete, and degrades gracefully to PostgreSQL during Redis outages.
-- 🔁 **HTTP `302 Found` Redirects:** Preserves server-side analytics tracking and instant link updates/expirations (paired with `Cache-Control: private, max-age=90`).
-- 📈 **Non-Blocking Async Analytics (Redis Streams):** Redirects emit click events (`XADD`) without waiting for DB writes; `AnalyticsWorker` consumes batches (`XREADGROUP` / `XACK`), parses device/browser/OS via `user-agents`, and persists to PostgreSQL.
-- 🛡️ **Security & Rate Limiting:** Restricts schemes to HTTP/HTTPS, blocks embedded credentials and control characters, and enforces a fail-open Redis `ZSET` sliding-window rate limiter (`100` req / `60s` per IP on `/api/v1/urls`).
-- 🔍 **Observability:** Structured JSON logging with `X-Correlation-ID` propagation plus `/healthz` (liveness) and `/readyz` (dependency readiness).
+- **Horizontally Scalable & Stateless:** Zero in-memory session state—scale replicas behind Nginx (`least_conn`, `keepalive`) or Kubernetes `HorizontalPodAutoscaler`.
+- **Random Base62 Short Codes & Custom Aliases:** Generates collision-checked 7-character Base62 codes (`0-9a-zA-Z`, $62^7 \approx 3.52\text{T}$ combinations) or validates custom aliases (`^[a-zA-Z0-9_-]{3,32}$`), blocking reserved routes.
+- **Cache-Aside + Negative Caching:** Serves redirects from Redis RAM (`url:{code}`, up to 24h TTL), caches missing lookups (`url:miss:{code}`, 60s TTL) to block 404 floods, invalidates immediately on update/delete, and degrades gracefully to PostgreSQL during Redis outages.
+- **HTTP `302 Found` Redirects:** Preserves server-side analytics tracking and instant link updates/expirations (with `Cache-Control: private, max-age=90`).
+- **Non-Blocking Async Analytics (Redis Streams):** Redirects emit click events (`XADD`) without waiting for DB writes; `AnalyticsWorker` consumes batches (`XREADGROUP` / `XACK`), parses device/browser/OS via `user-agents`, and persists to PostgreSQL.
+- **Security & Rate Limiting:** Restricts schemes to HTTP/HTTPS, rejects embedded credentials and control characters, and applies a fail-open Redis `ZSET` sliding-window rate limiter (`100` req / `60s` per IP on `/api/v1/urls`).
+- **Observability & UI:** Structured JSON logging with `X-Correlation-ID` propagation, `/healthz` & `/readyz` probes, Swagger UI (`/docs`), and a clean monochrome Web UI (`/ui`).
 
 ---
 
-## 🐳 Quickstart (Docker Compose)
+## Quickstart (Docker Compose)
 
 Run all `docker-compose` commands from the project root (`Url_Shortner_SD`).
 
@@ -92,7 +110,7 @@ docker-compose --profile test up -d postgres_test
 docker-compose --profile test down
 ```
 
-### 📋 Per-Container Logs
+### Per-Container Logs
 ```bash
 docker logs -f url_shortener_app
 docker logs -f url_shortener_postgres
@@ -100,14 +118,15 @@ docker logs -f url_shortener_postgres_test
 docker logs -f url_shortener_redis
 ```
 
-### 🌐 Service Endpoints
-- **Swagger UI:** `http://localhost:8000/docs`
+### Endpoints
+- **Web UI:** `http://localhost:8000/ui`
+- **API Docs (Swagger):** `http://localhost:8000/docs`
 - **Liveness Probe:** `http://localhost:8000/healthz`
 - **Readiness Probe:** `http://localhost:8000/readyz`
 
 ---
 
-## ⚖️ Multi-Instance Scaling (Nginx + 3 Replicas)
+## Local Multi-Instance Scaling (Nginx + 3 Replicas)
 
 1. **Start Postgres and Redis:**
    ```bash
@@ -124,7 +143,42 @@ docker logs -f url_shortener_redis
 
 ---
 
-## 📡 API Reference
+## Kubernetes Deployment & HPA Autoscaling (AKS)
+
+Manifests in `k8s/` deploy PostgreSQL, Redis, the FastAPI API (`replicas: 2`), a `LoadBalancer` service, and a `HorizontalPodAutoscaler` (`minReplicas: 2`, `maxReplicas: 6`, target CPU `70%`).
+
+1. **Build & push image to Azure Container Registry (ACR):**
+   Replace `<ACR_NAME>` in `k8s/deployment.yaml` with your ACR name, then:
+   ```bash
+   az acr build --registry <ACR_NAME> --image url-shortener:latest .
+   ```
+2. **Deploy to AKS:**
+   ```bash
+   kubectl apply -f k8s/postgres.yaml
+   kubectl apply -f k8s/redis.yaml
+   kubectl apply -f k8s/deployment.yaml
+   kubectl apply -f k8s/service.yaml
+   kubectl apply -f k8s/hpa.yaml
+   ```
+3. **Verify pods and public IP:**
+   ```bash
+   kubectl get pods
+   kubectl get service url-shortener-service
+   ```
+   Open `http://<EXTERNAL-IP>/ui` in your browser.
+4. **Live HPA load test:**
+   ```bash
+   # Watch HPA scale pods from 2 -> 6
+   kubectl get hpa -w
+
+   # Generate in-cluster read load (create a short link first via /ui or curl)
+   kubectl run -it --rm load-generator --image=busybox --restart=Never -- /bin/sh -c \
+     "for i in \$(seq 1 20); do (while true; do wget -q -O- http://url-shortener-service/<short_code> > /dev/null; done) & done; wait"
+   ```
+
+---
+
+## API Reference
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
@@ -155,7 +209,7 @@ curl http://localhost:8000/api/v1/urls/launch2026/stats
 
 ---
 
-## 🧪 Testing & Code Coverage
+## Testing & Code Coverage
 
 ```bash
 # Run against isolated PostgreSQL 16 test container (recommended)
@@ -166,13 +220,13 @@ TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5433/url_shor
 .venv/bin/pytest --cov=app --cov-report=term-missing
 ```
 
-- **Test Suite:** **105 passed**, 0 failed (unit, API integration, PostgreSQL repository & concurrency tests)
-- **Total Coverage:** **98%** (`1050` statements; 13 of 24 missed lines are `@abstractmethod` `pass` stubs in `app/domain/interfaces/`)
+- **Test Suite:** **106 passed**, 0 failed (unit, API integration, PostgreSQL repository & concurrency tests)
+- **Total Coverage:** **98%** (13 of the remaining missed lines are `@abstractmethod` `pass` stubs in `app/domain/interfaces/`)
 - **100% Coverage:** `url_service.py`, `redirect_service.py`, `analytics_service.py`, `base62.py`, `url_validator.py`, `analytics_worker.py`, `redis_event_publisher.py`, `redis_cache_repository.py`, `postgres_analytics_repository.py`, `dependencies.py`, `exception_handlers.py`, `main.py`
 
 ---
 
-## 📊 Performance Benchmarks
+## Performance Benchmarks
 
 Measured locally on a 4-core laptop (Nginx `:8080` → 3 Uvicorn replicas, `RATE_LIMIT_ENABLED=false` for 1,000 single-IP writes):
 
@@ -196,10 +250,10 @@ uv run python scripts/load_test.py --base-url http://localhost:8080 --reads 1000
 
 ---
 
-## 🚀 Production Scaling Roadmap (10k+ req/s)
+## Production Scaling Roadmap (10k+ req/s)
 
 Because the application tier is stateless, scaling from single-machine benchmarks to multi-node production requires infrastructure upgrades rather than rewriting business logic:
-- **Multi-Node Compute:** Deploy 10–20+ app replicas across dedicated VMs/Kubernetes behind an L4/L7 Load Balancer.
+- **Multi-Node Compute:** Deploy 10–20+ app replicas across dedicated VMs/Kubernetes nodes behind an L4/L7 Load Balancer.
 - **Redis Cluster:** Shard cache keys across nodes with `allkeys-lru` eviction and `MAXLEN ~` stream trimming.
 - **PostgreSQL Scaling:** Add **PgBouncer** connection pooling, read replicas for analytics queries, monthly partitioning on `analytics`, and sharding/Snowflake IDs at extreme write volume.
 - **Dedicated Workers & Monitoring:** Run `AnalyticsWorker` in separate scaled containers and export Prometheus/Grafana metrics (`p95`/`p99`, 5xx rate, stream lag).

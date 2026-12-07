@@ -17,6 +17,7 @@ RESERVED_ROUTES = frozenset({
     "favicon.ico",
     "robots.txt",
     "static",
+    "ui",
     "v1",
 })
 

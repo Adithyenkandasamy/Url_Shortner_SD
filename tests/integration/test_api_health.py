@@ -16,7 +16,14 @@ class TestHealthAndAnalytics:
         assert response.status_code == 200
         data = response.json()
         assert data["docs_url"] == "/docs"
+        assert data["ui_url"] == "/ui"
         assert "version" in data
+
+    async def test_ui_page(self, client: AsyncClient):
+        response = await client.get("/ui")
+        assert response.status_code == 200
+        assert "text/html" in response.headers["content-type"]
+        assert "URL Shortener" in response.text
 
     async def test_healthz_liveness(self, client: AsyncClient):
         response = await client.get("/healthz")
