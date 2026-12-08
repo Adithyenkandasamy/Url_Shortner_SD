@@ -31,7 +31,12 @@ class RedisStreamEventPublisher(EventPublisher):
                 "browser_category": event.browser_category or "",
                 "os_category": event.os_category or "",
             }
-            # Redis Stream entry fields must be flat key-value pairs
-            await self._client.xadd(self._stream_name, {"data": json.dumps(payload)})
+            # Redis Stream entry fields must be flat key-value pairs; cap length for bounded RAM
+            await self._client.xadd(
+                self._stream_name,
+                {"data": json.dumps(payload)},
+                maxlen=settings.ANALYTICS_STREAM_MAXLEN,
+                approximate=True,
+            )
         except (RedisError, ConnectionError, OSError) as exc:
             logger.error("Failed to publish click event to Redis Stream: %s", exc)

@@ -2,15 +2,17 @@
 
 import asyncio
 import json
+import os
+import signal
 from datetime import datetime
 from user_agents import parse as parse_user_agent
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from app.core.config import settings
-from app.core.logging import logger
+from app.core.logging import logger, setup_logging
 from app.domain.entities.click_event import ClickEvent
-from app.infrastructure.cache.redis_cache_repository import get_redis_client
-from app.infrastructure.database.session import get_session_factory
+from app.infrastructure.cache.redis_cache_repository import close_redis_client, get_redis_client
+from app.infrastructure.database.session import close_db_engine, get_session_factory
 from app.infrastructure.database.postgres_analytics_repository import PostgresAnalyticsRepository
 
 
@@ -49,12 +51,12 @@ class AnalyticsWorker:
         redis_client: Redis | None = None,
         stream_name: str | None = None,
         group_name: str | None = None,
-        consumer_name: str = "worker-1",
+        consumer_name: str | None = None,
     ) -> None:
         self._redis = redis_client or get_redis_client()
         self._stream_name = stream_name or settings.ANALYTICS_STREAM_NAME
         self._group_name = group_name or settings.ANALYTICS_CONSUMER_GROUP
-        self._consumer_name = consumer_name
+        self._consumer_name = consumer_name or os.getenv("HOSTNAME", "worker-1")
         self._is_running = False
 
     async def init_consumer_group(self) -> None:
@@ -147,3 +149,21 @@ class AnalyticsWorker:
     def stop(self) -> None:
         """Signal worker to stop."""
         self._is_running = False
+
+
+async def run_standalone_worker() -> None:
+    """Run AnalyticsWorker as a standalone process (for dedicated K8s worker pods)."""
+    setup_logging(debug=settings.DEBUG)
+    worker = AnalyticsWorker()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, worker.stop)
+    try:
+        await worker.start()
+    finally:
+        await close_redis_client()
+        await close_db_engine()
+
+
+if __name__ == "__main__":  # pragma: no cover
+    asyncio.run(run_standalone_worker())

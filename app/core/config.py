@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = 20
     DB_MAX_OVERFLOW: int = 10
     DB_POOL_TIMEOUT: int = 30
+    DB_STATEMENT_CACHE_SIZE: int | None = None
     DB_ECHO: bool = False
 
     # Cache (Redis)
@@ -51,7 +52,9 @@ class Settings(BaseSettings):
     RATE_LIMIT_WINDOW_SECONDS: int = 60
 
     # Analytics
+    ENABLE_EMBEDDED_WORKER: bool = True
     ANALYTICS_STREAM_NAME: str = "url_shortener:click_events"
+    ANALYTICS_STREAM_MAXLEN: int = 100000
     ANALYTICS_CONSUMER_GROUP: str = "analytics_group"
 
 

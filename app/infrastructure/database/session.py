@@ -32,6 +32,8 @@ def get_engine() -> AsyncEngine:
                 "pool_timeout": settings.DB_POOL_TIMEOUT,
                 "pool_pre_ping": True,
             })
+            if settings.DB_STATEMENT_CACHE_SIZE is not None:
+                kwargs["connect_args"] = {"statement_cache_size": settings.DB_STATEMENT_CACHE_SIZE}
         _engine = create_async_engine(settings.DATABASE_URL, **kwargs)
     return _engine
 

@@ -245,3 +245,22 @@ class TestCore:
         mock_pg_session.execute.return_value = pg_res
         gen_pg = SequenceIDGenerator(mock_pg_session, sequence_name="missing_seq")
         assert await gen_pg.generate_id() == 7
+
+    async def test_lifespan_disabled_worker_and_pgbouncer_statement_cache(self):
+        from app.infrastructure.database import session as db_session_mod
+
+        test_app = FastAPI()
+        with patch("app.core.lifespan.settings.ENABLE_EMBEDDED_WORKER", False), \
+             patch("app.core.lifespan.AnalyticsWorker") as mock_worker_cls, \
+             patch("app.core.lifespan.close_redis_client", new_callable=AsyncMock), \
+             patch("app.core.lifespan.close_db_engine", new_callable=AsyncMock):
+            async with lifespan(test_app):
+                mock_worker_cls.assert_not_called()
+
+        with patch.object(db_session_mod, "_engine", None), \
+             patch.object(db_session_mod.settings, "DATABASE_URL", "postgresql+asyncpg://u:p@pgbouncer:6432/db"), \
+             patch.object(db_session_mod.settings, "DB_STATEMENT_CACHE_SIZE", 0), \
+             patch.object(db_session_mod, "create_async_engine") as mock_create:
+            db_session_mod.get_engine()
+            _, kwargs = mock_create.call_args
+            assert kwargs["connect_args"] == {"statement_cache_size": 0}

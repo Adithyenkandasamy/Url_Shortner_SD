@@ -77,6 +77,9 @@ class TestRedisInfrastructure:
 
         await publisher.publish_click(event)
         mock_redis.xadd.assert_awaited_once()
+        _, kwargs = mock_redis.xadd.call_args
+        assert kwargs["maxlen"] > 0
+        assert kwargs["approximate"] is True
 
     async def test_redis_event_publisher_error_handled(self):
         mock_redis = AsyncMock()

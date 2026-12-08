@@ -17,19 +17,21 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     setup_logging(debug=settings.DEBUG)
     logger.info("Starting up %s v%s in %s mode", settings.PROJECT_NAME, settings.VERSION, settings.APP_ENV)
 
-    # Start Analytics Worker in background task
-    worker = AnalyticsWorker()
+    # Start Analytics Worker in background task (disabled when running dedicated worker pods)
+    worker: AnalyticsWorker | None = None
     worker_task: asyncio.Task | None = None
-    try:
-        worker_task = asyncio.create_task(worker.start())
-    except Exception as exc:
-        logger.warning("Could not launch background AnalyticsWorker: %s", exc)
+    if settings.ENABLE_EMBEDDED_WORKER:
+        worker = AnalyticsWorker()
+        try:
+            worker_task = asyncio.create_task(worker.start())
+        except Exception as exc:
+            logger.warning("Could not launch background AnalyticsWorker: %s", exc)
 
     yield
 
     # Graceful shutdown
     logger.info("Shutting down %s...", settings.PROJECT_NAME)
-    if worker_task is not None:
+    if worker_task is not None and worker is not None:
         worker.stop()
         worker_task.cancel()
         try:

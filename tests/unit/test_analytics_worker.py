@@ -67,6 +67,23 @@ class TestAnalyticsWorker:
         worker.stop()
         assert worker._is_running is False
 
+    async def test_standalone_worker_uses_hostname_and_cleans_up(self):
+        from app.infrastructure.events import analytics_worker as aw_mod
+
+        mock_redis = AsyncMock()
+        with patch.dict("os.environ", {"HOSTNAME": "worker-pod-abc"}):
+            w = AnalyticsWorker(redis_client=mock_redis)
+            assert w._consumer_name == "worker-pod-abc"
+
+        with patch.object(aw_mod, "AnalyticsWorker") as mock_cls, \
+             patch.object(aw_mod, "close_redis_client", new_callable=AsyncMock) as mock_close_redis, \
+             patch.object(aw_mod, "close_db_engine", new_callable=AsyncMock) as mock_close_db:
+            mock_cls.return_value.start = AsyncMock()
+            mock_cls.return_value.stop = MagicMock()
+            await aw_mod.run_standalone_worker()
+            mock_close_redis.assert_awaited_once()
+            mock_close_db.assert_awaited_once()
+
     def test_parse_device_info_tablet_other_and_exception(self):
         tablet_ua = "Mozilla/5.0 (iPad; CPU OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
         device, _, _ = parse_device_info(tablet_ua)
@@ -157,3 +174,20 @@ class TestAnalyticsWorker:
             await worker.start()
 
         assert worker._is_running is False
+
+    async def test_standalone_worker_uses_hostname_and_cleans_up(self):
+        from app.infrastructure.events import analytics_worker as aw_mod
+
+        mock_redis = AsyncMock()
+        with patch.dict("os.environ", {"HOSTNAME": "worker-pod-abc"}):
+            w = AnalyticsWorker(redis_client=mock_redis)
+            assert w._consumer_name == "worker-pod-abc"
+
+        with patch.object(aw_mod, "AnalyticsWorker") as mock_cls, \
+             patch.object(aw_mod, "close_redis_client", new_callable=AsyncMock) as mock_close_redis, \
+             patch.object(aw_mod, "close_db_engine", new_callable=AsyncMock) as mock_close_db:
+            mock_cls.return_value.start = AsyncMock()
+            mock_cls.return_value.stop = MagicMock()
+            await aw_mod.run_standalone_worker()
+            mock_close_redis.assert_awaited_once()
+            mock_close_db.assert_awaited_once()
