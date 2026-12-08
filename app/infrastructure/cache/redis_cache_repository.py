@@ -1,24 +1,33 @@
 """Redis implementation of CacheRepository with graceful failure handling."""
 
 from redis.asyncio import Redis, from_url
+from redis.asyncio.cluster import RedisCluster
 from redis.exceptions import RedisError
 from app.core.config import settings
 from app.core.logging import logger
 from app.domain.interfaces.cache_repository import CacheRepository
 
-_redis_client: Redis | None = None
+_redis_client: Redis | RedisCluster | None = None
 
 
-def get_redis_client() -> Redis:
-    """Get or create singleton Redis client."""
+def get_redis_client() -> Redis | RedisCluster:
+    """Get or create singleton Redis (or RedisCluster) client."""
     global _redis_client
     if _redis_client is None:
-        _redis_client = from_url(
-            settings.REDIS_URL,
-            decode_responses=True,
-            socket_timeout=2.0,
-            socket_connect_timeout=2.0,
-        )
+        if settings.REDIS_CLUSTER_MODE:
+            _redis_client = RedisCluster.from_url(
+                settings.REDIS_URL,
+                decode_responses=True,
+                socket_timeout=2.0,
+                socket_connect_timeout=2.0,
+            )
+        else:
+            _redis_client = from_url(
+                settings.REDIS_URL,
+                decode_responses=True,
+                socket_timeout=2.0,
+                socket_connect_timeout=2.0,
+            )
     return _redis_client
 
 

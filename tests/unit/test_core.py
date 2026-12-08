@@ -264,3 +264,18 @@ class TestCore:
             db_session_mod.get_engine()
             _, kwargs = mock_create.call_args
             assert kwargs["connect_args"] == {"statement_cache_size": 0}
+
+    async def test_get_redis_client_standalone_and_cluster(self):
+        from app.infrastructure.cache import redis_cache_repository as redis_mod
+
+        with patch.object(redis_mod, "_redis_client", None), \
+             patch.object(redis_mod.settings, "REDIS_CLUSTER_MODE", False), \
+             patch.object(redis_mod, "from_url", return_value=MagicMock()) as mock_from_url:
+            redis_mod.get_redis_client()
+            mock_from_url.assert_called_once()
+
+        with patch.object(redis_mod, "_redis_client", None), \
+             patch.object(redis_mod.settings, "REDIS_CLUSTER_MODE", True), \
+             patch.object(redis_mod.RedisCluster, "from_url", return_value=MagicMock()) as mock_cluster_url:
+            redis_mod.get_redis_client()
+            mock_cluster_url.assert_called_once()

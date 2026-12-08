@@ -43,6 +43,7 @@ class Settings(BaseSettings):
 
     # Cache (Redis)
     REDIS_URL: str = "redis://localhost:6379/0"
+    REDIS_CLUSTER_MODE: bool = False
     CACHE_DEFAULT_TTL: int = 86400  # 24 hours
     CACHE_NEGATIVE_TTL: int = 60    # 1 minute
 
