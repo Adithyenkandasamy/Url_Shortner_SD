@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: url-shortener-worker
+  labels:
+    app: url-shortener-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: url-shortener-worker
+  template:
+    metadata:
+      labels:
+        app: url-shortener-worker
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: worker
+          image: urlshorteneracr1221.azurecr.io/url-shortener:latest
+          imagePullPolicy: Always
+          command: ["python"]
+          args: ["-m", "app.infrastructure.events.analytics_worker"]
+          envFrom:
+            - secretRef:
+                name: url-shortener-secrets
+          env:
+            - name: APP_ENV
+              value: production
+            - name: ENABLE_EMBEDDED_WORKER
+              value: "false"
+            - name: REDIS_CLUSTER_MODE
+              value: "false"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

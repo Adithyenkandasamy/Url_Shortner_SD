@@ -1,0 +1,72 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  ACR_NAME: urlshorteneracr1221
+  IMAGE_NAME: url-shortener
+  RESOURCE_GROUP: url-shortener-rg
+  AKS_NAME: urlshortener-aks-ci
+  NAMESPACE: url-shortener
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: latest
+      - run: uv run pytest -q
+
+  build-and-deploy:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Build image in ACR
+        run: az acr build --registry "$ACR_NAME" --image "$IMAGE_NAME:${GITHUB_SHA}" --image "$IMAGE_NAME:latest" .
+
+      - name: Connect kubectl to AKS
+        run: az aks get-credentials --resource-group "$RESOURCE_GROUP" --name "$AKS_NAME" --overwrite-existing
+
+      - name: Prepare namespace and application configuration
+        run: |
+          kubectl apply -f k8s/namespace.yaml
+          kubectl create configmap url-shortener-config \
+            --namespace "$NAMESPACE" \
+            --from-literal=BASE_URL="${{ vars.BASE_URL || 'http://localhost' }}" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic url-shortener-secrets \
+            --namespace "$NAMESPACE" \
+            --from-literal=DATABASE_URL='${{ secrets.DATABASE_URL }}' \
+            --from-literal=REDIS_URL='${{ secrets.REDIS_URL }}' \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Run database migrations
+        run: |
+          kubectl delete job url-shortener-migration --namespace "$NAMESPACE" --ignore-not-found
+          kubectl apply -f k8s/migration-job.yaml --namespace "$NAMESPACE"
+          kubectl wait --for=condition=complete job/url-shortener-migration --namespace "$NAMESPACE" --timeout=180s
+
+      - name: Deploy application
+        run: |
+          kubectl apply -f k8s/api-deployment.yaml -f k8s/worker-deployment.yaml -f k8s/service.yaml -f k8s/api-hpa.yaml -f k8s/pdb.yaml --namespace "$NAMESPACE"
+          kubectl set image deployment/url-shortener-api api="$ACR_NAME.azurecr.io/$IMAGE_NAME:${GITHUB_SHA}" --namespace "$NAMESPACE"
+          kubectl set image deployment/url-shortener-worker worker="$ACR_NAME.azurecr.io/$IMAGE_NAME:${GITHUB_SHA}" --namespace "$NAMESPACE"
+          kubectl rollout status deployment/url-shortener-api --namespace "$NAMESPACE" --timeout=180s
+          kubectl rollout status deployment/url-shortener-worker --namespace "$NAMESPACE" --timeout=180s
