@@ -50,3 +50,4 @@ redis_data/
 
 # Playwright MCP logs & snapshots
 .playwright-mcp/
+azureoutput.md
