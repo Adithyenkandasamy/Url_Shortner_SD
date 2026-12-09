@@ -38,8 +38,16 @@ jobs:
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
-      - name: Build image in ACR
-        run: az acr build --registry "$ACR_NAME" --image "$IMAGE_NAME:${GITHUB_SHA}" --image "$IMAGE_NAME:latest" .
+      - name: Sign in to ACR
+        run: az acr login --name "$ACR_NAME"
+
+      - name: Build and push image
+        run: |
+          docker buildx build \
+            --platform linux/amd64 \
+            --tag "$ACR_NAME.azurecr.io/$IMAGE_NAME:${GITHUB_SHA}" \
+            --tag "$ACR_NAME.azurecr.io/$IMAGE_NAME:latest" \
+            --push .
 
       - name: Connect kubectl to AKS
         run: az aks get-credentials --resource-group "$RESOURCE_GROUP" --name "$AKS_NAME" --overwrite-existing
