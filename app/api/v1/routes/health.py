@@ -1,8 +1,10 @@
 """Health check endpoints (liveness and readiness)."""
 
+import asyncio
 from datetime import datetime, timezone
 from fastapi import APIRouter, Response, status
 from sqlalchemy import text
+from app.core.config import settings
 from app.infrastructure.database.session import get_session_factory
 from app.infrastructure.cache.redis_cache_repository import get_redis_client
 
@@ -35,7 +37,10 @@ async def readiness(response: Response) -> dict:
     try:
         session_factory = get_session_factory()
         async with session_factory() as session:
-            await session.execute(text("SELECT 1"))
+            await asyncio.wait_for(
+                session.execute(text("SELECT 1")),
+                timeout=settings.HEALTH_CHECK_TIMEOUT_SECONDS,
+            )
         db_status = "healthy"
     except Exception as exc:
         db_status = f"unhealthy: {exc}"
@@ -43,7 +48,10 @@ async def readiness(response: Response) -> dict:
     # 2. Check Redis
     try:
         client = get_redis_client()
-        pong = await client.ping()
+        pong = await asyncio.wait_for(
+            client.ping(),
+            timeout=settings.HEALTH_CHECK_TIMEOUT_SECONDS,
+        )
         if pong:
             redis_status = "healthy"
     except Exception as exc:

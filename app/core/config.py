@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     DB_POOL_TIMEOUT: int = 30
     DB_STATEMENT_CACHE_SIZE: int | None = None
     DB_ECHO: bool = False
+    HEALTH_CHECK_TIMEOUT_SECONDS: float = 2.0
 
     # Cache (Redis)
     REDIS_URL: str = "redis://localhost:6379/0"

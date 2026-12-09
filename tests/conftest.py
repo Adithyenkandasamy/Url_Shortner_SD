@@ -1,9 +1,11 @@
 """Pytest fixtures for unit and integration tests."""
 
 import os
+import tempfile
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 from typing import Any
+from pathlib import Path
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import (
@@ -70,19 +72,27 @@ def in_memory_publisher() -> InMemoryEventPublisher:
     return InMemoryEventPublisher()
 
 
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool
 
 @pytest.fixture
 async def test_db_engine():
     """Async test engine: uses TEST_DATABASE_URL if set, else in-memory SQLite."""
     test_db_url = os.getenv("TEST_DATABASE_URL")
+    temporary_db_path: Path | None = None
     if test_db_url:
         engine = create_async_engine(test_db_url, echo=False)
     else:
+        # StaticPool shares one SQLite connection across all async sessions.
+        # Concurrent nested transactions then collide on savepoints. A temporary
+        # file with separate connections exercises the same session boundaries
+        # without sharing connection-level transaction state.
+        temporary_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        temporary_db_path = Path(temporary_db.name)
+        temporary_db.close()
         engine = create_async_engine(
-            "sqlite+aiosqlite:///:memory:",
+            f"sqlite+aiosqlite:///{temporary_db_path}",
             connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
+            poolclass=NullPool,
             echo=False,
         )
     async with engine.begin() as conn:
@@ -93,6 +103,8 @@ async def test_db_engine():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
+    if temporary_db_path is not None:
+        temporary_db_path.unlink(missing_ok=True)
 
 
 @pytest.fixture
