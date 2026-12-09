@@ -12,6 +12,8 @@ env:
   RESOURCE_GROUP: url-shortener-rg
   AKS_NAME: urlshortener-aks-ci
   NAMESPACE: url-shortener
+  AKS_MIN_NODES: 1
+  AKS_MAX_NODES: 3
 
 jobs:
   test:
@@ -37,6 +39,15 @@ jobs:
         uses: azure/login@v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Configure AKS cluster autoscaler
+        run: |
+          az aks update \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "$AKS_NAME" \
+            --enable-cluster-autoscaler \
+            --min-count "$AKS_MIN_NODES" \
+            --max-count "$AKS_MAX_NODES"
 
       - name: Sign in to ACR
         run: az acr login --name "$ACR_NAME"
