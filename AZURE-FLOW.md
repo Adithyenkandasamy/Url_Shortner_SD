@@ -210,6 +210,11 @@ kubectl create secret generic url-shortener-secrets --from-literal=DATABASE_URL=
 az aks update --resource-group $RG --name $AKS_NAME --attach-acr $ACR_NAME
 ```
 
+- TO watch the replicas 
+```
+kubectl get hpa --namespace url-shortener --watch
+```
+
 # Next Github secret Setting
 - Get the json for the ci cd integration create the yml files with the ai
 ```
@@ -235,4 +240,60 @@ $APP_URL
 ```
 Invoke-RestMethod "$APP_URL/healthz"
 Invoke-RestMethod "$APP_URL/readyz"
+```
+
+# Seeding 10000 datas to the db 
+
+- we implemented rate limiting so stop the ratelimiting for now 
+```
+kubectl set env deployment/url-shortener-api RATE_LIMIT_ENABLED=false --namespace url-shortener
+kubectl rollout status deployment/url-shortener-api --namespace url-shortener
+```
+
+- We already have the load test file so use this script to seed 10000 rows 
+```
+uv run --extra dev python scripts/load_test.py --base-url http://135.13.181.184 --reads 0 --writes 10000 --concurrency 200
+```
+
+# Stopping Azure Resources
+
+- Stop the application pods. Delete the HPA first so it does not recreate the API pods.
+```
+kubectl delete hpa url-shortener-api --namespace url-shortener
+kubectl scale deployment url-shortener-api --namespace url-shortener --replicas=0
+kubectl scale deployment url-shortener-worker --namespace url-shortener --replicas=0
+kubectl get deployments,hpa,pods --namespace url-shortener
+```
+
+- Stop PostgreSQL compute temporarily. The server and its data remain available to start later.
+```
+$RG = "url-shortener-rg"
+$PG_NAME = "urlshortener-pg-ci-1221"
+az postgres flexible-server stop --resource-group $RG --name $PG_NAME
+```
+
+- Permanently delete PostgreSQL. This removes the server, database, PgBouncer endpoint, and stored data.
+```
+az postgres flexible-server delete --resource-group $RG --name $PG_NAME --yes
+```
+
+- Redis Enterprise does not have a temporary stop command. Permanently delete it only when the cache and its data are no longer needed.
+```
+$REDIS_NAME = "urlshortener-redis-ci-1221"
+az config set extension.use_dynamic_install=yes_without_prompt
+az config set extension.dynamic_install_allow_preview=true
+az extension add --name redisenterprise --allow-preview true --upgrade
+az redisenterprise delete --resource-group $RG --name $REDIS_NAME --yes
+```
+
+- Stop the complete AKS cluster, including the control plane and worker nodes. This preserves the Kubernetes cluster objects.
+```
+$AKS_NAME = "urlshortener-aks-ci"
+az aks stop --resource-group $RG --name $AKS_NAME
+az aks show --resource-group $RG --name $AKS_NAME --query "powerState.code" --output tsv
+```
+
+- Start AKS again later:
+```
+az aks start --resource-group $RG --name $AKS_NAME
 ```

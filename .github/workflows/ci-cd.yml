@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 env:
   ACR_NAME: urlshorteneracr1221
@@ -26,7 +27,8 @@ jobs:
       - run: uv run --extra dev pytest -q
 
   build-and-deploy:
-    if: github.event_name == 'push'
+    # Deploy only when manually started from GitHub Actions. Pushes and pull requests run tests only.
+    if: github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: ubuntu-latest
     permissions:
