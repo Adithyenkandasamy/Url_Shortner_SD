@@ -217,3 +217,22 @@ $SUBSCRIPTION_ID = az account show --query id --output tsv
 
 az ad sp create-for-rbac --name urlshortener-github-deployer --role Contributor --scopes "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RG" --sdk-auth
 ```
+
+# After Deployement
+- to get the external link 
+```
+kubectl get service url-shortener-service --namespace url-shortener --watch
+```
+
+- to store in a variable and get the full link 
+```
+$PUBLIC_IP = kubectl get service url-shortener-service --namespace url-shortener --output jsonpath="{.status.loadBalancer.ingress[0].ip}"
+$APP_URL = "http://$PUBLIC_IP"
+$APP_URL
+```
+
+- TO test the link 
+```
+Invoke-RestMethod "$APP_URL/healthz"
+Invoke-RestMethod "$APP_URL/readyz"
+```
